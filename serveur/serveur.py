@@ -9,13 +9,19 @@ Lancement : python3 serveur.py
 Routes du contrat v0 (utilisées par l'ESP32) :
   POST /api/releves            enregistre un relevé, répond {"ok": true}
   GET  /api/config             seuils et réglages d'arrosage
-Routes internes (utilisées par la page web) :
-  GET  /                       page web ; GET /<fichier>.js|.css : fichiers de page/
+Routes internes (utilisées par la page web Pousse-toi) :
+  GET  /                       page web ; GET /<chemin> : fichiers de page/ (js, css, polices)
   GET  /api/releves/dernier    dernier relevé et son ancienneté
   GET  /api/releves?limite=N   N derniers relevés, du plus récent au plus ancien
   GET  /api/historique?periode=24h|7j   points des courbes, du plus ancien au plus récent
   GET  /api/plants             plant de chaque bac et plants proposés
   POST /api/plants             {"bac": "A", "plant": "radis"} : change le plant d'un bac
+  GET  /api/etat               profil de contraintes et culture de chaque bac
+  POST /api/profil             {"temperature": "tempere", "temps": "semaine", ...}
+  POST /api/cultures           {"bac": "A", "etape": "semis", "plante": "salade", ...} ;
+                               {"bac": "A", "plante": null} vide le bac
+Sans aucun relevé en base, /api/releves/dernier et /api/historique renvoient
+des mesures simulées avec "source": "demo" (config.MESURES_DEMO).
 """
 import json
 import logging
@@ -26,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import application
 import base
 import config
 from releve import ReleveInvalide, convertir_releve
@@ -35,7 +42,10 @@ journal = logging.getLogger("serre")
 DOSSIER_PAGE = Path(__file__).resolve().parent / "page"
 TYPES_FICHIERS = {".html": "text/html; charset=utf-8",
                   ".js": "text/javascript; charset=utf-8",
-                  ".css": "text/css; charset=utf-8"}
+                  ".css": "text/css; charset=utf-8",
+                  ".svg": "image/svg+xml",
+                  ".woff2": "font/woff2",
+                  ".txt": "text/plain; charset=utf-8"}
 TAILLE_MAX_CORPS = 16 * 1024            # un relevé fait environ 500 octets
 FORMAT_UTC = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -106,11 +116,19 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if url.path == "/api/releves/dernier":
             with self._base() as connexion:
                 releve = base.dernier(connexion)
+            if releve is None and config.MESURES_DEMO:
+                return self._json(HTTPStatus.OK, {
+                    "releve": application.releve_simule(), "age_s": 40,
+                    "retard_alerte_s": config.RETARD_ALERTE_S, "source": "demo"})
             return self._json(HTTPStatus.OK, {
                 "releve": releve,
                 "age_s": age_en_secondes(releve["recu_le"]) if releve else None,
                 "retard_alerte_s": config.RETARD_ALERTE_S,
+                "source": "serre",
             })
+        if url.path == "/api/etat":
+            with self._base() as connexion:
+                return self._json(HTTPStatus.OK, application.lire_etat(connexion))
         if url.path == "/api/releves":
             return self._releves(parametres)
         if url.path == "/api/historique":
@@ -118,13 +136,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if url.path == "/api/plants":
             return self._plants()
         nom = url.path.lstrip("/")
-        if "/" not in nom and Path(nom).suffix in TYPES_FICHIERS:
+        if not nom.startswith("api/") and Path(nom).suffix in TYPES_FICHIERS:
             return self._fichier(nom)
         self._erreur(HTTPStatus.NOT_FOUND, f"route inconnue : {url.path}")
 
     def _fichier(self, nom):
-        chemin = DOSSIER_PAGE / nom
-        if not chemin.is_file():
+        racine = DOSSIER_PAGE.resolve()
+        chemin = (racine / nom).resolve()
+        # Refuse tout chemin qui sortirait de page/ (« ../serveur.py »).
+        if racine not in chemin.parents or not chemin.is_file():
             return self._erreur(HTTPStatus.NOT_FOUND, f"fichier inconnu : {nom}")
         self._envoyer(HTTPStatus.OK, chemin.read_bytes(), TYPES_FICHIERS[chemin.suffix])
 
@@ -154,7 +174,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
         with self._base() as connexion:
             points = base.historique_periode(connexion, reglage["heures"],
                                              reglage["regroupement_min"])
-        self._json(HTTPStatus.OK, {"periode": periode, "points": points})
+            vide = base.dernier(connexion) is None
+        if vide and config.MESURES_DEMO:
+            return self._json(HTTPStatus.OK, {"periode": periode, "source": "demo",
+                                              "points": application.historique_simule(reglage["heures"])})
+        self._json(HTTPStatus.OK, {"periode": periode, "points": points, "source": "serre"})
 
     def _plants(self):
         with self._base() as connexion:
@@ -164,7 +188,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
     # --- POST ------------------------------------------------------------
     def do_POST(self):
         chemin = urlsplit(self.path).path
-        if chemin not in ("/api/releves", "/api/plants"):
+        if chemin not in ("/api/releves", "/api/plants", "/api/profil", "/api/cultures"):
             return self._erreur(HTTPStatus.NOT_FOUND, "route inconnue")
         try:
             donnees = self._lire_json()
@@ -173,8 +197,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._erreur(erreur.statut, str(erreur))
         if chemin == "/api/releves":
             self._recevoir_releve(donnees)
-        else:
+        elif chemin == "/api/plants":
             self._changer_plant(donnees)
+        else:
+            self._reglage_application(chemin, donnees)
 
     def _recevoir_releve(self, donnees):
         try:
@@ -205,6 +231,21 @@ class Gestionnaire(BaseHTTPRequestHandler):
             plants = base.lire_plants(connexion, config.PLANTS_PAR_DEFAUT)
         journal.info("Bac %s : plant changé en %s", bac, plant)
         self._json(HTTPStatus.OK, {"ok": True, "plants": plants})
+
+
+    def _reglage_application(self, chemin, donnees):
+        """POST /api/profil et /api/cultures (application Pousse-toi)."""
+        try:
+            with self._base() as connexion:
+                if chemin == "/api/profil":
+                    application.ecrire_profil(connexion, application.valider_profil(donnees))
+                else:
+                    application.ecrire_culture(connexion, *application.valider_culture(donnees))
+                etat = application.lire_etat(connexion)
+        except application.Refus as erreur:
+            journal.warning("%s refusé : %s", chemin, erreur)
+            return self._erreur(HTTPStatus.BAD_REQUEST, str(erreur))
+        self._json(HTTPStatus.OK, {"ok": True, **etat})
 
 
 def creer_serveur(hote, port, chemin_base):

@@ -1,6 +1,6 @@
 # Serveur Serre Autonome (Raspberry Pi Zero 2 W)
 
-Base locale SQLite, réception des relevés de l'ESP32 et page web v0 (dernière mesure).
+Base locale SQLite, réception des relevés de l'ESP32 et application web « Pousse-toi ».
 Python 3 et sa bibliothèque standard uniquement : rien à installer, aucune requête vers Internet.
 
 Responsable : Valentin Delattre. Format des échanges : `00_context/04_contrat_esp32_pi.md` (v0).
@@ -13,7 +13,8 @@ Responsable : Valentin Delattre. Format des échanges : `00_context/04_contrat_e
 | `serveur.py` | Serveur HTTP sur le port 8000 |
 | `releve.py` | Lecture et contrôle d'un relevé JSON |
 | `base.py` | Table `releves`, lecture, copie hebdomadaire |
-| `page/index.html` | Page web, actualisée toutes les minutes |
+| `application.py` | Application Pousse-toi : profil de contraintes, culture de chaque bac, mesures de démo |
+| `page/` | Application web : `index.html`, `style.css`, `app.js` (écrans), `plantes.js` (catalogue), `recommandation.js` (moteur), `germain.js` (guide), `polices/` (Manrope et JetBrains Mono, licence OFL) |
 | `simuler_esp32.py` | Envoie de faux relevés pour tester sans la serre |
 | `tests/` | Tests automatiques |
 
@@ -23,13 +24,24 @@ Responsable : Valentin Delattre. Format des échanges : `00_context/04_contrat_e
 |---|---|---|
 | `POST /api/releves` | ESP32 (contrat) | `200 {"ok": true}`, ou `400` si JSON illisible ou horodatage invalide |
 | `GET /api/config` | ESP32 (contrat) | Seuils et réglages d'arrosage (valeurs provisoires de D-30) ; `plant` = plant du bac A |
-| `GET /` et `GET /textes.js` | Téléphone | Page web et ses textes |
+| `GET /` et `GET /<chemin>` | Téléphone | Page web et ses fichiers (`page/`, sous-dossiers compris, rien en dehors) |
 | `GET /api/releves/dernier` | Page web | Dernier relevé et son ancienneté en secondes |
 | `GET /api/releves?limite=N` | Page web | N derniers relevés, 288 par défaut (24 h), 2016 au plus |
 | `GET /api/historique?periode=24h` ou `7j` | Page web | Points des courbes : chaque relevé sur 24 h, moyenne par heure sur 7 jours, fenêtre calée sur le dernier relevé |
 | `GET /api/plants` / `POST /api/plants` | Page web | Plant de chaque bac ; `{"bac": "A", "plant": "radis"}` pour le changer |
+| `GET /api/etat` | Page web | Profil de contraintes et culture de chaque bac |
+| `POST /api/profil` | Page web | `{"temperature": "froid\|tempere\|chaud", "temps": "semaine\|plusieurs\|jour", "lumiere": "sud\|est_ouest\|nord", "absences": "rarement\|quelques_jours\|longues"}` |
+| `POST /api/cultures` | Page web | `{"bac": "A", "etape": "semis\|en_cours", "plante": "salade", "variete": "...", "date": "AAAA-MM-JJ", "stade": "jeunes\|developpes\|recolte"}` ; `"plante": null` vide le bac. Salade ou radis met aussi à jour `plant_bac_<bac>` (donc `GET /api/config`) ; une autre plante le remet au plant par défaut |
 
-Page web v1 (`page/index.html`) : état général et gestes à faire, voyants, humidité des deux bacs avec le seuil, choix du plant par bac, air et lumière, courbes sur 24 h ou 7 jours (SVG dessiné dans la page, sans bibliothèque), fiches de conseils. Tous les textes sont dans `page/textes.js`, provisoires (P-15, conseils de Lucas Manche).
+Application web Pousse-toi (`page/`), qui remplace la page v1 et répond aux trois souhaits de la cliente (D-32) :
+
+- **Ma culture** : semis ou culture en cours, bac par bac ; plante (17 au catalogue) et variété.
+- **Mon logement** puis **Cultures pour toi** : profil de contraintes (température, temps, lumière, absences) et recommandations conseillées, avec précautions ou déconseillées, avec la raison, selon les limites de la serre (46,4 cm, environ 15 cm de terre, pas d'éclairage).
+- **État de la serre** : voyants, gestes à faire, humidité des bacs avec le seuil, air, lumière, courbes sur 24 h.
+- Accueil animé, fiches plantes, conseils par bac (calendrier du semis, seuils D-30 affichés comme provisoires).
+- **Germain**, guide en bas à droite : visite guidée de toute l'application (mode démo isolé, rien n'est écrit en base) et réponses préparées. Ce n'est pas une IA : tout est calculé dans la page, sans Internet.
+
+Salade à couper et radis sont les cultures validées (D-31) ; les 15 autres fiches de `page/plantes.js` sont à valider par Lucas Manche. Tant que la base n'a reçu aucun relevé, `/api/releves/dernier` et `/api/historique` renvoient des mesures simulées avec `"source": "demo"`, et la page affiche « Démo » (`MESURES_DEMO` dans `config.py`, `False` pour couper). Les textes provisoires de la page v1 (`textes.js`) sont repris dans `app.js` ; ton : tutoiement, comme la maquette du 19/11/2026 (P-15 à trancher).
 
 Comportement :
 
@@ -55,6 +67,7 @@ Tests :
 
 ```bash
 python -m unittest discover -s tests -v
+node --test tests/test_recommandation.cjs   # moteur de recommandation de la page (Node.js, facultatif)
 ```
 
 ## Installation sur le Raspberry Pi

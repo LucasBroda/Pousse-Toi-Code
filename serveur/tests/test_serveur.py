@@ -37,6 +37,10 @@ EXEMPLE_CONTRAT = {
 
 class TestServeur(unittest.TestCase):
     def setUp(self):
+        # Ces tests portent sur les vrais relevés : pas de mesures de démo
+        # quand la base est vide (voir test_application.py pour la démo).
+        self._mesures_demo = config.MESURES_DEMO
+        config.MESURES_DEMO = False
         self.dossier = tempfile.TemporaryDirectory()
         self.chemin_base = Path(self.dossier.name) / "serre.db"
         self.serveur = serveur.creer_serveur("127.0.0.1", 0, self.chemin_base)
@@ -48,6 +52,7 @@ class TestServeur(unittest.TestCase):
         self.serveur.shutdown()
         self.serveur.server_close()
         self.dossier.cleanup()
+        config.MESURES_DEMO = self._mesures_demo
 
     def requete(self, chemin, corps=None, brut=None):
         donnees = brut if brut is not None else (
@@ -152,15 +157,20 @@ class TestServeur(unittest.TestCase):
         self.assertEqual(self.requete("/api/releves?limite=abc")[0], 400)
 
     def test_page_web_servie_sans_ressource_externe(self):
-        for chemin, attendu in (("/", "Serre Autonome"), ("/textes.js", "window.TEXTES")):
+        for chemin, attendu in (("/", "Serre Autonome"), ("/app.js", "window.POUSSE"),
+                                ("/germain.js", "window.GERMAIN"), ("/plantes.js", "PLANTES"),
+                                ("/recommandation.js", "RECO"), ("/style.css", "--mousse")):
             statut, corps = self.requete(chemin)
             self.assertEqual(statut, 200, chemin)
             texte = corps.decode("utf-8")
             self.assertIn(attendu, texte)
             self.assertNotRegex(texte, r"""(src|href)\s*=\s*["']?(https?:)?//""",
                                 "la page ne doit charger aucune ressource externe")
+        self.assertEqual(self.requete("/polices/manrope.woff2")[0], 200)
         self.assertEqual(self.requete("/inconnu.js")[0], 404)
         self.assertEqual(self.requete("/../serveur.py")[0], 404)
+        self.assertEqual(self.requete("/polices/../../serveur.py")[0], 404)
+        self.assertEqual(self.requete("/%2e%2e/config.py")[0], 404)
         self.assertEqual(self.requete("/config.py")[0], 404)
 
     def envoyer_serie(self, debut_heure, nombre, pas_min, **valeurs):
