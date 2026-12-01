@@ -40,6 +40,9 @@ Pompe pompes[NB_BACS] = {
 };
 const char *CLES_ML_JOUR[NB_BACS] = {"ml_a", "ml_b"};
 
+// Faux pendant les essais des pompes : aucune dose automatique
+bool arrosage_auto = true;
+
 // Compteur journalier en mémoire non volatile : un redémarrage en boucle
 // ne fait pas arroser au-delà de la limite du jour
 Preferences memoire;
@@ -145,7 +148,7 @@ bool bac_trop_sec(const Mesures &m, const Reglages &r, uint8_t b) {
 
 void reguler_arrosage_bac(const Mesures &m, const Reglages &r, uint8_t b) {
   Pompe &p = pompes[b];
-  if (p.active || p.dose_en_attente || !bac_trop_sec(m, r, b)) return;
+  if (!arrosage_auto || p.active || p.dose_en_attente || !bac_trop_sec(m, r, b)) return;
   uint32_t delai_ms = uint32_t(r.delai_entre_doses_min * 60000.0f);
   if (p.dose_deja_faite && millis() - p.derniere_dose_ms < delai_ms) return;
   if (p.ml_jour >= ARROSAGE_MAX_ML_PAR_JOUR_PAR_BAC || p.debit_ml_min <= 0) return;
@@ -273,6 +276,22 @@ bool pompe_tester(Bac bac, uint32_t secondes) {
   demarrer_pompe(pompes[bac], secondes * 1000UL, true);
   return true;
 }
+
+void pompes_arreter() {
+  for (Pompe &p : pompes) {
+    p.dose_en_attente = false;
+    arreter_pompe(p);  // une vraie dose interrompue est comptée pour sa durée réelle
+  }
+}
+
+void arrosage_automatique(bool actif) {
+  arrosage_auto = actif;
+  if (!actif) {
+    for (Pompe &p : pompes) p.dose_en_attente = false;
+  }
+}
+
+bool arrosage_automatique_actif() { return arrosage_auto; }
 
 void ventilateur_forcer(ModeForce mode, uint32_t secondes) {
   if (mode == MODE_AUTO || secondes == 0) {
