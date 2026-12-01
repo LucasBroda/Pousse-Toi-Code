@@ -28,4 +28,13 @@ uint32_t arrosage_ml_aujourdhui(Bac bac);
 // Tests manuels (commandes série). Une pompe en test ne compte ni dans la
 // limite journalière ni dans les relevés.
 bool pompe_tester(Bac bac, uint32_t secondes);
+// Arrête tout de suite les deux pompes et annule une dose en attente
+// (amorçage « jusqu'à ce que l'eau sorte », arrêt d'urgence)
+void pompes_arreter();
 void ventilateur_forcer(ModeForce mode, uint32_t secondes);
+
+// Arrosage automatique suspendu pendant les essais des pompes et la mesure
+// du débit (étape 17 du guide de câblage). Revient en automatique au
+// redémarrage de l'ESP32.
+void arrosage_automatique(bool actif);
+bool arrosage_automatique_actif();
