@@ -17,7 +17,8 @@ const int PIN_SDA          = 21;
 const int PIN_SCL          = 22;
 const int PIN_SOL_A        = 34;
 const int PIN_SOL_B        = 35;
-const int PIN_POMPE        = 16;  // forcée à l'arrêt
+const int PIN_POMPE        = 16;  // pompe A, forcée à l'arrêt
+const int PIN_POMPE_B      = 18;  // pompe B (D-35), forcée à l'arrêt
 const int PIN_VENTILATEUR  = 17;  // forcée à l'arrêt
 const int PIN_VOYANT_EAU   = 25;
 const int PIN_VOYANT_LUM   = 26;
@@ -90,6 +91,7 @@ void scanI2C() {
 void setup() {
   // Actionneurs à l'arrêt avant toute autre chose
   pinMode(PIN_POMPE, OUTPUT);       digitalWrite(PIN_POMPE, LOW);
+  pinMode(PIN_POMPE_B, OUTPUT);     digitalWrite(PIN_POMPE_B, LOW);
   pinMode(PIN_VENTILATEUR, OUTPUT); digitalWrite(PIN_VENTILATEUR, LOW);
   pinMode(PIN_BUZZER, OUTPUT);      digitalWrite(PIN_BUZZER, LOW);
   pinMode(PIN_VOYANT_EAU, OUTPUT);
