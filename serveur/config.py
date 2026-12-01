@@ -45,6 +45,21 @@ PERIODES_HISTORIQUE = {
 PLANTS_DISPONIBLES = ("salade", "radis")
 PLANTS_PAR_DEFAUT = {"A": "salade", "B": "radis"}
 
+# --- Application Pousse-toi (souhaits de la cliente, D-32) --------------
+# Profil de contraintes et culture de chaque bac, choisis sur la page.
+PROFIL_CHOIX = {
+    "temperature": ("froid", "tempere", "chaud"),
+    "temps": ("semaine", "plusieurs", "jour"),
+    "lumiere": ("sud", "est_ouest", "nord"),
+    "absences": ("rarement", "quelques_jours", "longues"),
+}
+ETAPES = ("semis", "en_cours")
+STADES = ("jeunes", "developpes", "recolte")
+LONGUEUR_TEXTE_MAX = 60
+# Tant que la base n'a reçu aucun relevé, la page affiche des mesures
+# simulées, signalées « Démo ». False : la page affiche « aucun relevé ».
+MESURES_DEMO = True
+
 # --- Configuration envoyée à l'ESP32 (GET /api/config) -------------------
 # Valeurs PROVISOIRES de D-30 (19/11/2026), à confirmer après calibration du
 # sol, mesure de lumière (P-09) et réception de la pompe. P-08 reste ouvert
