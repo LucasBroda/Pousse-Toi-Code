@@ -60,6 +60,12 @@ constexpr float VENTILATEUR_ARRET_HUMIDITE_PCT = 75.0f;   // hystérésis
 // D-30 : au plus 500 ml par jour et par bac. Avec une pompe par bac (D-35),
 // chaque bac a sa propre limite.
 constexpr uint32_t ARROSAGE_MAX_ML_PAR_JOUR_PAR_BAC = 500;
+// Aucune dose automatique pendant ce délai après le démarrage de l'ESP32
+// (téléversement, redémarrage, retour du courant). Évite qu'une sonde à
+// l'air ou pas encore stabilisée déclenche une dose dès la mise sous
+// tension. Même durée que le délai entre deux doses (D-30). PROPOSÉ.
+// « arrosage auto » met fin à l'attente tout de suite.
+constexpr uint32_t ARROSAGE_ATTENTE_DEMARRAGE_MIN = 60;
 
 // ============================================================
 // Pompes péristaltiques 12 V DC Telituny (A5, D-35), une par bac

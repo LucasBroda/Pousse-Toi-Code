@@ -43,6 +43,11 @@ const char *CLES_ML_JOUR[NB_BACS] = {"ml_a", "ml_b"};
 // Faux pendant les essais des pompes : aucune dose automatique
 bool arrosage_auto = true;
 
+// Attente après le démarrage avant la première dose automatique
+bool attente_demarrage = true;
+uint32_t demarrage_ms = 0;
+constexpr uint32_t ATTENTE_DEMARRAGE_MS = ARROSAGE_ATTENTE_DEMARRAGE_MIN * 60000UL;
+
 // Compteur journalier en mémoire non volatile : un redémarrage en boucle
 // ne fait pas arroser au-delà de la limite du jour
 Preferences memoire;
@@ -148,6 +153,11 @@ bool bac_trop_sec(const Mesures &m, const Reglages &r, uint8_t b) {
 
 void reguler_arrosage_bac(const Mesures &m, const Reglages &r, uint8_t b) {
   Pompe &p = pompes[b];
+  if (attente_demarrage) {
+    if (millis() - demarrage_ms < ATTENTE_DEMARRAGE_MS) return;
+    attente_demarrage = false;
+    Serial.println("[arrosage] fin de l'attente de démarrage : arrosage automatique actif");
+  }
   if (!arrosage_auto || p.active || p.dose_en_attente || !bac_trop_sec(m, r, b)) return;
   uint32_t delai_ms = uint32_t(r.delai_entre_doses_min * 60000.0f);
   if (p.dose_deja_faite && millis() - p.derniere_dose_ms < delai_ms) return;
@@ -229,6 +239,12 @@ void regulation_demarrer() {
   // redémarrage. Il est vérifié à la première régulation, après l'horloge.
   Serial.printf("[pompes] aujourd'hui : bac A %lu ml, bac B %lu ml\n",
                 (unsigned long)pompes[BAC_A].ml_jour, (unsigned long)pompes[BAC_B].ml_jour);
+
+  demarrage_ms = millis();
+  attente_demarrage = true;
+  Serial.printf("[arrosage] aucune dose automatique pendant %lu min après le démarrage "
+                "(« arrosage auto » pour activer tout de suite)\n",
+                (unsigned long)ARROSAGE_ATTENTE_DEMARRAGE_MIN);
 }
 
 void regulation_appliquer(const Mesures &mesures, const Reglages &reglages) {
@@ -286,12 +302,25 @@ void pompes_arreter() {
 
 void arrosage_automatique(bool actif) {
   arrosage_auto = actif;
-  if (!actif) {
-    for (Pompe &p : pompes) p.dose_en_attente = false;
+  if (actif) {
+    attente_demarrage = false;  // reprise demandée : pas d'attente de démarrage
+    return;
+  }
+  // Pause : plus de dose en attente, et une dose automatique en cours
+  // s'arrête tout de suite (un essai « pompe A <s> » continue)
+  for (Pompe &p : pompes) {
+    p.dose_en_attente = false;
+    if (p.active && !p.en_test) arreter_pompe(p);
   }
 }
 
 bool arrosage_automatique_actif() { return arrosage_auto; }
+
+uint32_t arrosage_attente_demarrage_s() {
+  if (!attente_demarrage) return 0;
+  uint32_t ecoule = millis() - demarrage_ms;
+  return ecoule >= ATTENTE_DEMARRAGE_MS ? 0 : (ATTENTE_DEMARRAGE_MS - ecoule) / 1000;
+}
 
 void ventilateur_forcer(ModeForce mode, uint32_t secondes) {
   if (mode == MODE_AUTO || secondes == 0) {

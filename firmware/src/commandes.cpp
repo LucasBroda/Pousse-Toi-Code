@@ -32,7 +32,8 @@ void afficher_aide() {
       "                            ex. « pompe A 60 » : mesure du débit dans un verre doseur\n"
       "  pompe <s>                 pompe A pendant <s> secondes (syntaxe du guide)\n"
       "  pompe stop                arrête les deux pompes tout de suite (amorçage)\n"
-      "  arrosage pause            suspend l'arrosage automatique (essais des pompes)\n"
+      "  arrosage stop             arrête les deux pompes et suspend l'arrosage automatique\n"
+      "  arrosage pause            suspend l'arrosage automatique et arrête une dose en cours\n"
       "  arrosage auto             reprend l'arrosage automatique (aussi au redémarrage)\n"
       "  ventilateur <s>           ventilateur pendant <s> secondes\n"
       "  ventilateur auto          retour en automatique\n"
@@ -69,7 +70,13 @@ void afficher_etat(const Mesures &m, const Reglages &r) {
                 (unsigned long)arrosage_ml_aujourdhui(BAC_A),
                 (unsigned long)arrosage_ml_aujourdhui(BAC_B),
                 (unsigned long)ARROSAGE_MAX_ML_PAR_JOUR_PAR_BAC,
-                arrosage_automatique_actif() ? "actif" : "EN PAUSE");
+                !arrosage_automatique_actif()      ? "EN PAUSE"
+                : arrosage_attente_demarrage_s() ? "en attente après le démarrage"
+                                                 : "actif");
+  if (arrosage_automatique_actif() && arrosage_attente_demarrage_s()) {
+    Serial.printf("Première dose automatique possible dans %lu min\n",
+                  (unsigned long)(arrosage_attente_demarrage_s() / 60 + 1));
+  }
   Serial.printf("Voyants : eau %s, lumière %s, chaleur %s\n",
                 texte_etat_voyant(etat_voyant(VOYANT_EAU)),
                 texte_etat_voyant(etat_voyant(VOYANT_LUMIERE)),
@@ -169,14 +176,19 @@ void executer(char *commande, Mesures &mesures, Reglages &reglages) {
       Serial.println("[test] refusé : une pompe tourne déjà, ou durée hors de 1 à 120 s");
     }
   } else if (!strcmp(commande, "arrosage")) {
-    if (argument && !strcmp(argument, "pause")) {
+    if (argument && !strcmp(argument, "stop")) {
+      arrosage_automatique(false);
+      pompes_arreter();  // arrête aussi un essai « pompe A <s> »
+      Serial.println("[arrosage] pompes arrêtées, automatique EN PAUSE jusqu'à « arrosage auto » "
+                     "ou au redémarrage");
+    } else if (argument && !strcmp(argument, "pause")) {
       arrosage_automatique(false);
       Serial.println("[arrosage] automatique EN PAUSE jusqu'à « arrosage auto » ou au redémarrage");
     } else if (argument && !strcmp(argument, "auto")) {
       arrosage_automatique(true);
       Serial.println("[arrosage] automatique actif");
     } else {
-      Serial.println("[arrosage] format : « arrosage pause » ou « arrosage auto »");
+      Serial.println("[arrosage] format : « arrosage stop », « arrosage pause » ou « arrosage auto »");
     }
   } else if (!strcmp(commande, "ventilateur")) {
     if (argument && !strcmp(argument, "auto")) {

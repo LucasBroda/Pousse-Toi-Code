@@ -35,6 +35,10 @@ void ventilateur_forcer(ModeForce mode, uint32_t secondes);
 
 // Arrosage automatique suspendu pendant les essais des pompes et la mesure
 // du débit (étape 17 du guide de câblage). Revient en automatique au
-// redémarrage de l'ESP32.
+// redémarrage de l'ESP32. La pause arrête aussi une dose automatique en
+// cours ; « actif » met fin à l'attente de démarrage.
 void arrosage_automatique(bool actif);
 bool arrosage_automatique_actif();
+// Secondes restantes avant la première dose automatique après le
+// démarrage (ARROSAGE_ATTENTE_DEMARRAGE_MIN), 0 si l'attente est finie
+uint32_t arrosage_attente_demarrage_s();
